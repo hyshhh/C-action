@@ -1,0 +1,79 @@
+# ============================================
+# 水上行为识别系统 — ROS2 参数配置
+# ============================================
+# 使用方法:
+#   ros2 run water_behavior_recognition behavior_recognition_node \
+#     --ros-args --params-file config/params.yaml
+# ============================================
+
+behavior_recognition_node:
+  ros__parameters:
+
+    # ---------- 输入源 ----------
+    # topic:   订阅 ROS2 图像话题
+    # camera:  本地 USB 摄像头
+    # video:   视频文件
+    # rtsp:    RTSP 网络摄像头流
+    input_mode: "topic"
+    image_topic: "/camera/image_raw"
+    video_path: ""
+    camera_id: 0
+    rtsp_url: ""
+
+    # ---------- 人体检测器 (YOLOv8 ONNX) ----------
+    # 需要将 yolov8n.pt 转换为 ONNX 格式:
+    #   from ultralytics import YOLO
+    #   model = YOLO("yolov8n.pt")
+    #   model.export(format="onnx", imgsz=640)
+    detector:
+      model: "yolov8n.onnx"        # ONNX 模型路径
+      confidence: 0.3              # 检测置信度阈值
+      device: "cpu"                # 推理设备: cpu / cuda:0
+      class_id: 0                  # COCO 中 person 类的 ID
+      detect_width: 640            # 检测推理宽度（0=保持原始）
+      detect_height: 640           # 检测推理高度（0=保持原始）
+      nms_iou: 0.1                 # NMS IoU 阈值
+
+    # ---------- 目标跟踪 (ByteTrack) ----------
+    tracker:
+      enabled: true
+      track_high_thresh: 0.6       # 高置信度跟踪阈值
+      track_low_thresh: 0.3        # 低置信度跟踪阈值
+      match_thresh: 0.05           # 匹配阈值
+      track_buffer: 30             # 跟踪丢失后保留帧数
+
+    # ---------- 关键帧提取 ----------
+    frame_extractor:
+      padding_ratio: 0.15          # 正常 padding 倍率
+      keyframe_interval: 1         # 每隔几帧提取关键帧
+      keyframe_count: 1            # 最大关键帧数量
+      min_region_size: 32          # 最小有效区域像素
+      adaptive_padding: true       # 自适应 padding
+      pixel_threshold: 20000.0     # 最小裁剪面积阈值
+
+    # ---------- 行为分类器 (千问多模态 API) ----------
+    classifier:
+      model_mode: "api"            # api(云端) / local(本地vLLM)
+      api_key: ""                  # 也可通过环境变量 QWEN_API_KEY
+      api_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      model: "qwen3-vl-flash"
+      max_tokens: 100
+      temperature: 0.01
+      timeout: 30
+
+    # ---------- 流水线 ----------
+    pipeline:
+      process_every_n_frames: 1    # 每 N 帧触发一次分析
+      buffer_size: 1               # 历史帧缓冲区大小
+      camera_interval: 0.1         # 摄像头调用间隔（秒）
+      alert_cooldown: 5            # 告警冷却时间（秒）
+      sustained_detection_frames: 1  # 连续 N 帧检测到目标才触发
+      display: false               # 是否显示实时画面
+      display_scale: 0.5           # 画面缩放比例
+
+    # ---------- 输出 ----------
+    output:
+      output_dir: "output"         # 输出目录
+      save_annotated: true         # 保存标注帧
+      save_crops: true             # 保存人体裁剪图
+      save_report: true            # 保存分析报告

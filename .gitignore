@@ -1,0 +1,29 @@
+# Build
+build/
+install/
+log/
+
+# ONNX models
+*.onnx
+*.pt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python (from original project)
+__pycache__/
+*.pyc
+*.egg-info/
+venv/
+.venv/
+
+# Output
+output/

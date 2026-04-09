@@ -575,8 +575,86 @@ void PipelineNode::draw_and_publish(
     behaviors = analysis->behaviors;
   }
 
-  // Publish annotated image
+  // Draw detections + behavior labels
   auto annotated = utils::draw_detections(frame, detections, behaviors);
+
+  // ---- 额外 HUD 信息 (方便 rviz2 可视化) ----
+
+  // 帧信息
+  char info_buf[256];
+  snprintf(info_buf, sizeof(info_buf), "Frame: %d | Persons: %zu | Processed: %d",
+           frame_count_, detections.size(), processed_count_);
+  // 黑色描边
+  cv::putText(annotated, info_buf, cv::Point(10, 25),
+              cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 0, 0), 2);
+  // 白色文字
+  cv::putText(annotated, info_buf, cv::Point(10, 25),
+              cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(255, 255, 255), 1);
+
+  // 持续帧状态
+  char sustained_buf[128];
+  snprintf(sustained_buf, sizeof(sustained_buf), "Sustained: %d/%d",
+           consecutive_detection_count_, sustained_detection_frames_);
+  cv::putText(annotated, sustained_buf, cv::Point(10, 50),
+              cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(200, 200, 0), 1);
+
+  // 跟踪状态
+  std::string track_label = tracking_enabled_ ? "Track: ON" : "Track: OFF";
+  cv::Scalar track_color = tracking_enabled_ ? cv::Scalar(0, 200, 200) : cv::Scalar(128, 128, 128);
+  cv::putText(annotated, track_label, cv::Point(10, 75),
+              cv::FONT_HERSHEY_SIMPLEX, 0.5, track_color, 1);
+
+  // 告警大字 — 有告警时在画面顶部居中显示
+  if (analysis.has_value()) {
+    for (auto& b : analysis->behaviors) {
+      if (b.is_alert()) {
+        std::string alert_text = "\xF0\x9F\x9A\xA8 ALERT: " + b.behavior_label + "!";
+
+        // 计算文字尺寸以居中
+        int baseline = 0;
+        cv::Size text_size = cv::getTextSize(alert_text, cv::FONT_HERSHEY_SIMPLEX, 1.0, 2, &baseline);
+        int text_x = (annotated.cols - text_size.width) / 2;
+        int text_y = 100;
+
+        // 红色描边
+        cv::putText(annotated, alert_text, cv::Point(text_x, text_y),
+                    cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 0, 0), 4);
+        // 红色文字
+        cv::putText(annotated, alert_text, cv::Point(text_x, text_y),
+                    cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 0, 255), 2);
+
+        // 红色边框闪烁效果 (每2帧切换)
+        if (frame_count_ % 2 == 0) {
+          cv::rectangle(annotated, cv::Point(0, 0),
+                        cv::Point(annotated.cols - 1, annotated.rows - 1),
+                        cv::Scalar(0, 0, 255), 4);
+        }
+        break;  // 只显示第一个告警
+      }
+    }
+  }
+
+  // 逐人行为标签 (在检测框下方显示详细信息)
+  if (analysis.has_value() && !analysis->behaviors.empty()) {
+    int y_offset = annotated.rows - 15;
+    for (size_t i = 0; i < analysis->behaviors.size() && i < detections.size(); ++i) {
+      auto& b = analysis->behaviors[i];
+      int pid = detections[i].track_id.has_value() ? detections[i].track_id.value() : static_cast<int>(i);
+      char line[256];
+      snprintf(line, sizeof(line), "Person #%d: %s [%s] conf=%.2f",
+               pid, b.behavior_label.c_str(),
+               SeverityToString(b.severity).c_str(),
+               b.confidence);
+
+      cv::Scalar color = cv::Scalar(255, 255, 255);
+      if (b.severity == Severity::kCritical) color = cv::Scalar(0, 0, 255);
+      else if (b.severity == Severity::kWarning) color = cv::Scalar(0, 165, 255);
+
+      cv::putText(annotated, line, cv::Point(10, y_offset),
+                  cv::FONT_HERSHEY_SIMPLEX, 0.45, color, 1);
+      y_offset -= 20;
+    }
+  }
 
   // Resize for display
   if (display_scale_ != 1.0f) {
@@ -585,13 +663,14 @@ void PipelineNode::draw_and_publish(
     cv::resize(annotated, annotated, cv::Size(nw, nh));
   }
 
+  // Publish annotated image
   auto msg = cv_bridge::CvImage(
       std_msgs::msg::Header(), "bgr8", annotated).toImageMsg();
   msg->header.stamp = this->now();
   msg->header.frame_id = "camera";
   annotated_pub_->publish(*msg);
 
-  // Publish behavior summary
+  // Publish behavior summary (JSON)
   if (analysis.has_value() && !analysis->behaviors.empty()) {
     std::ostringstream ss;
     ss << "{\"frame\":" << frame_count_ << ",\"behaviors\":[";

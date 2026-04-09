@@ -51,15 +51,18 @@ behavior_recognition_node:
       adaptive_padding: true       # 自适应 padding
       pixel_threshold: 20000.0     # 最小裁剪面积阈值
 
-    # ---------- 行为分类器 (千问多模态 API) ----------
+    # ---------- 行为分类器 ----------
+    # 默认使用本地 llama-server (llama.cpp)
+    # 启动方式:
+    #   ./llama-server -m model.gguf --mmproj mmproj.gguf -c 1024 -ngl 99 -t 4 --host 0.0.0.0 --port 8080 --api-key abc123456
     classifier:
-      model_mode: "api"            # api(云端) / local(本地vLLM)
-      api_key: ""                  # 也可通过环境变量 QWEN_API_KEY
-      api_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-      model: "qwen3-vl-flash"
-      max_tokens: 100
-      temperature: 0.01
-      timeout: 30
+      model_mode: "local"           # local(llama-server) / api(云端千问)
+      api_key: "abc123456"
+      api_url: "http://localhost:8080/v1"   # llama-server OpenAI 兼容接口
+      model: "qwen2-vl-2b-instruct-q4_k_m.gguf"
+      max_tokens: 128
+      temperature: 0.1
+      timeout: 60
 
     # ---------- 流水线 ----------
     pipeline:
